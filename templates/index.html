@@ -25,14 +25,18 @@ header,.market-status-box{display:flex;justify-content:space-between;align-items
 .action-btn:disabled{opacity:.65;cursor:not-allowed}
 .analysis-box,.stats-box,.news-box{background:#090d16;border:1px solid var(--border);border-radius:6px;padding:12px}
 .analysis-box{min-height:95px}
-.signal-title{font-size:13px;font-weight:700;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.signal-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.signal-title{font-size:13px;font-weight:700}
+.expiry-timer{font-size:12px;font-weight:700;color:var(--amber);background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.35);padding:2px 7px;border-radius:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .meta-strip{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;background:#121824;border:1px solid #222b3a;border-radius:6px;padding:7px 9px;margin-bottom:8px;font-size:11px}
 .meta-item strong{color:#fff}
 .analysis-details{font-size:11px;color:var(--muted);line-height:1.45}
 .analysis-note{margin-top:6px;font-size:10px;color:#6e7681;line-height:1.35}
-.trade-result-box{display:none;margin-top:10px;gap:6px;grid-template-columns:1fr 1fr}
-.win-btn,.loss-btn{color:#fff;border:none;padding:8px;border-radius:6px;font-weight:700;cursor:pointer}
-.win-btn{background:var(--green)}.loss-btn{background:var(--red)}
+.trade-result-box{display:none;margin-top:10px;gap:6px;grid-template-columns:repeat(3,1fr)}
+.win-btn,.skip-btn,.loss-btn{color:#fff;border:none;padding:8px 6px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer}
+.win-btn{background:var(--green)}
+.skip-btn{background:#30363d;border:1px solid #484f58}
+.loss-btn{background:var(--red)}
 .tab-view{display:none}
 .stats-box{padding:14px;font-size:13px;line-height:1.6}
 .news-item{padding:9px 0;border-bottom:1px solid #1c222b;font-size:12px;line-height:1.45}
@@ -75,7 +79,10 @@ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:auto;pad
   <div class="card">
     <div class="section-title" id="activeTitle">Глибокий аналіз активу (EURUSD)</div>
     <div class="analysis-box">
-      <div class="signal-title" id="signalOutput">⏳ Очікування вибору...</div>
+      <div class="signal-header">
+        <div class="signal-title" id="signalOutput">⏳ Очікування вибору...</div>
+        <div class="expiry-timer" id="expiryTimer">--:--</div>
+      </div>
       <div class="meta-strip">
         <span class="meta-item">Ціна: <strong id="priceVal">—</strong></span>
         <span class="meta-item">Score: <strong id="scoreVal">—</strong></span>
@@ -86,6 +93,7 @@ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:auto;pad
       <div class="analysis-note" id="noteOutput"></div>
       <div class="trade-result-box" id="tradeResultBox">
         <button type="button" class="win-btn" onclick="updateStats('win')">✅ Профіт (+)</button>
+        <button type="button" class="skip-btn" onclick="skipTrade()">⏭️ Не заходив</button>
         <button type="button" class="loss-btn" onclick="updateStats('loss')">❌ Збиток (-)</button>
       </div>
     </div>
@@ -143,10 +151,70 @@ nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:auto;pad
 let currentSymbol='EURUSD',currentExpiry='5 хв';
 const userId='default_user';
 
+const EXPIRY_SECONDS={
+  '2 хв':2*60,
+  '3 хв':3*60,
+  '5 хв':5*60,
+  '15 хв':15*60,
+  '30 хв':30*60,
+  '1 год':60*60
+};
+
+let countdownInterval=null;
+let remainingSeconds=0;
+let hasActiveSignal=false;
+
+function formatCountdown(sec){
+  const clamped=Math.max(0,sec);
+  const mins=Math.floor(clamped/60);
+  const secs=clamped%60;
+  return `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+}
+
+function resetExpiryTimer(){
+  if(countdownInterval){
+    clearInterval(countdownInterval);
+    countdownInterval=null;
+  }
+  remainingSeconds=0;
+  const el=document.getElementById('expiryTimer');
+  if(el)el.innerText='--:--';
+}
+
+function startExpiryTimer(expiryLabel=currentExpiry){
+  resetExpiryTimer();
+  const total=EXPIRY_SECONDS[expiryLabel];
+  if(!total)return;
+
+  remainingSeconds=total;
+  const el=document.getElementById('expiryTimer');
+  if(el)el.innerText=formatCountdown(remainingSeconds);
+
+  countdownInterval=setInterval(()=>{
+    remainingSeconds-=1;
+    if(remainingSeconds<=0){
+      resetExpiryTimer();
+      return;
+    }
+    if(el)el.innerText=formatCountdown(remainingSeconds);
+  },1000);
+}
+
+function skipTrade(){
+  resetExpiryTimer();
+  hasActiveSignal=false;
+  document.getElementById('tradeResultBox').style.display='none';
+  document.getElementById('signalOutput').innerHTML='⏭️ Угоду пропущено';
+  document.getElementById('detailsOutput').innerHTML='Таймер анульовано. Оберіть пару/експірацію та натисніть «Отримати мульті-аналіз» для нового сигналу.';
+}
+
 function setExpiry(tf,el){
   currentExpiry=tf;
   document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));
   if(el)el.classList.add('active');
+  if(hasActiveSignal){
+    startExpiryTimer(currentExpiry);
+  }
 }
 
 function setAsset(sym,el){
@@ -183,6 +251,8 @@ async function fetchSignal(){
   const st=document.getElementById('marketStatusText');
   const box=document.getElementById('tradeResultBox');
 
+  resetExpiryTimer();
+  hasActiveSignal=false;
   btn.disabled=true;
   sig.innerHTML="⏳ Аналізуємо ринок...";
   det.innerHTML=`Збираємо показники по ${currentSymbol} на експірації ${currentExpiry}...`;
@@ -212,6 +282,8 @@ async function fetchSignal(){
     note.innerHTML=d.note||"";
     st.innerHTML='<span style="color:#3fb950;">●</span> Готовий до роботи';
     box.style.display='grid';
+    hasActiveSignal=true;
+    startExpiryTimer(currentExpiry);
   }catch(e){
     sig.innerHTML="⚠️ ПОМИЛКА АНАЛІЗУ";
     det.innerHTML="Не вдалося отримати відповідь від сервера.";
@@ -246,6 +318,8 @@ async function updateStats(outcome){
     });
     const d=await r.json();
     if(!r.ok||d.error){alert(d.error||"Не вдалося оновити статистику.");return}
+    resetExpiryTimer();
+    hasActiveSignal=false;
     document.getElementById('tradeResultBox').style.display='none';
     alert(`Результат збережено! Всього угод: ${d.total} | Вінрейт: ${getRate(d)}%`);
   }catch(e){
