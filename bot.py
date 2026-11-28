@@ -48,6 +48,14 @@ def init_db():
             )
             """
         )
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(trade_history)").fetchall()]
+        expected = {
+            "id", "user_id", "asset", "expiry", "direction",
+            "score", "entry_price", "lot_size", "risk_amount",
+            "result", "pnl_r", "created_at",
+        }
+        if cols and not expected.issubset(set(cols)):
+            conn.execute("DROP TABLE trade_history")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS trade_history (
@@ -492,20 +500,4 @@ def api_stats_update():
             (
                 user_id,
                 asset,
-                expiry,
-                direction,
-                score,
-                entry_price,
-                lot_size,
-                risk_amount,
-                result,
-                pnl_r,
-                datetime.now(timezone.utc).isoformat(),
-            ),
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    stats = get_user_stats(user_id)
-    stats["last_pnl_r"] = pnl_r
-    retur
+                expir
