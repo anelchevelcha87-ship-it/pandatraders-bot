@@ -1,502 +1,171 @@
 <!DOCTYPE html>
 <html lang="uk">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pandatraders Pro Terminal</title>
-    <style>
-        :root {
-            --bg-color: #0d1117;
-            --panel-bg: #161b22;
-            --border-color: #30363d;
-            --text-main: #c9d1d9;
-            --text-muted: #8b949e;
-            --accent-green: #238636;
-            --accent-green-hover: #2ea043;
-            --accent-red: #da3633;
-        }
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            color: var(--text-main);
-            display: flex;
-            flex-direction: column;
-            min-height: 100vh;
-            padding: 10px;
-            max-width: 480px;
-            margin: 0 auto;
-        }
-
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            background: var(--panel-bg);
-            border: 1px solid var(--border-color);
-            padding: 10px 14px;
-            border-radius: 8px;
-            margin-bottom: 8px;
-        }
-
-        .logo {
-            font-size: 14px;
-            font-weight: 700;
-            color: #fff;
-        }
-
-        .status-badge {
-            font-size: 11px;
-            color: #3fb950;
-            background: rgba(63, 185, 80, 0.1);
-            padding: 3px 6px;
-            border-radius: 4px;
-            border: 1px solid rgba(63, 185, 80, 0.3);
-        }
-
-        .card {
-            background: var(--panel-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 10px;
-            margin-bottom: 8px;
-        }
-
-        .section-title {
-            font-size: 11px;
-            text-transform: uppercase;
-            color: var(--text-muted);
-            margin-bottom: 6px;
-            letter-spacing: 0.5px;
-        }
-
-        .market-status-box {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            background: var(--panel-bg);
-            border: 1px solid var(--border-color);
-            border-radius: 8px;
-            padding: 10px 14px;
-            margin-bottom: 8px;
-            font-size: 12px;
-        }
-
-        .market-status-indicator {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            color: #3fb950;
-            font-weight: 600;
-        }
-
-        .timeframes-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
-        }
-
-        .tf-btn {
-            background: #21262d;
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            padding: 8px 4px;
-            font-size: 12px;
-            font-weight: 600;
-            border-radius: 6px;
-            cursor: pointer;
-            text-align: center;
-        }
-
-        .tf-btn.active {
-            background: var(--accent-green);
-            border-color: #2ea043;
-            color: #fff;
-        }
-
-        .action-btn {
-            width: 100%;
-            background: var(--accent-green);
-            color: white;
-            border: none;
-            padding: 12px;
-            font-size: 14px;
-            font-weight: 700;
-            border-radius: 6px;
-            cursor: pointer;
-            margin-bottom: 8px;
-            text-align: center;
-            box-shadow: 0 3px 10px rgba(35, 134, 54, 0.3);
-        }
-
-        .action-btn:hover:not(:disabled) {
-            background: var(--accent-green-hover);
-        }
-
-        .action-btn:disabled {
-            opacity: 0.65;
-            cursor: not-allowed;
-        }
-
-        .analysis-box {
-            background: #090d16;
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            padding: 12px;
-            min-height: 95px;
-        }
-
-        .signal-title {
-            font-size: 13px;
-            font-weight: 700;
-            margin-bottom: 6px;
-            padding-bottom: 6px;
-            border-bottom: 1px solid var(--border-color);
-        }
-
-        .analysis-details {
-            font-size: 11px;
-            color: var(--text-muted);
-            line-height: 1.45;
-        }
-
-        .analysis-note {
-            margin-top: 6px;
-            font-size: 10px;
-            color: #6e7681;
-            line-height: 1.35;
-        }
-
-        .assets-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 6px;
-        }
-
-        .asset-btn {
-            background: #21262d;
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            padding: 9px 6px;
-            font-size: 12px;
-            font-weight: 600;
-            border-radius: 6px;
-            cursor: pointer;
-            text-align: center;
-            text-transform: uppercase;
-        }
-
-        .asset-btn.active {
-            background: var(--accent-green);
-            border-color: #2ea043;
-            color: #fff;
-        }
-
-        .trade-result-box {
-            display: none;
-            margin-top: 10px;
-            gap: 6px;
-            grid-template-columns: 1fr 1fr;
-        }
-
-        .win-btn {
-            background: #238636;
-            color: #fff;
-            border: none;
-            padding: 8px;
-            border-radius: 6px;
-            font-weight: 700;
-            cursor: pointer;
-        }
-
-        .loss-btn {
-            background: #da3633;
-            color: #fff;
-            border: none;
-            padding: 8px;
-            border-radius: 6px;
-            font-weight: 700;
-            cursor: pointer;
-        }
-
-        .stats-view {
-            display: none;
-        }
-
-        .stats-box {
-            background: #090d16;
-            border: 1px solid var(--border-color);
-            border-radius: 6px;
-            padding: 14px;
-            font-size: 13px;
-            line-height: 1.6;
-        }
-
-        nav {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px;
-            margin-top: auto;
-            padding-top: 4px;
-        }
-
-        .nav-btn {
-            background: #21262d;
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            padding: 10px;
-            font-size: 12px;
-            font-weight: 600;
-            border-radius: 6px;
-            cursor: pointer;
-            text-align: center;
-        }
-
-        .nav-btn.active {
-            background: var(--accent-green);
-            border-color: #2ea043;
-            color: #fff;
-        }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pandatraders Pro Terminal</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--border:#30363d;--text:#c9d1d9;--muted:#8b949e;--green:#238636;--green-h:#2ea043;--red:#da3633}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{background:var(--bg);color:var(--text);display:flex;flex-direction:column;min-height:100vh;padding:10px;max-width:480px;margin:0 auto}
+header,.market-status-box,.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin-bottom:8px}
+header,.market-status-box{display:flex;justify-content:space-between;align-items:center;padding:10px 14px}
+.card{padding:10px}
+.logo{font-size:14px;font-weight:700;color:#fff}
+.status-badge,.market-status-indicator{font-size:11px;color:#3fb950;font-weight:600}
+.status-badge{background:rgba(63,185,80,.1);padding:3px 6px;border-radius:4px;border:1px solid rgba(63,185,80,.3)}
+.section-title{font-size:11px;text-transform:uppercase;color:var(--muted);margin-bottom:6px;letter-spacing:.5px}
+.timeframes-grid,.assets-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tf-btn,.asset-btn,.nav-btn{background:#21262d;border:1px solid var(--border);color:var(--text);padding:8px 6px;font-size:12px;font-weight:600;border-radius:6px;cursor:pointer;text-align:center}
+.asset-btn{text-transform:uppercase;padding:9px 6px}
+.tf-btn.active,.asset-btn.active,.nav-btn.active{background:var(--green);border-color:var(--green-h);color:#fff}
+.action-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.action-btn{flex:1;width:100%;background:var(--green);color:#fff;border:none;padding:12px;font-size:14px;font-weight:700;border-radius:6px;cursor:pointer;box-shadow:0 3px 10px rgba(35,134,54,.3)}
+.action-btn:hover:not(:disabled){background:var(--green-h)}
+.action-btn:disabled{opacity:.65;cursor:not-allowed}
+.force-toggle{display:flex;align-items:center;gap:5px;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:11px 10px;font-size:11px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.force-toggle input{accent-color:var(--green-h)}
+.analysis-box,.stats-box{background:#090d16;border:1px solid var(--border);border-radius:6px;padding:12px}
+.analysis-box{min-height:95px}
+.signal-title{font-size:13px;font-weight:700;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.meta-strip{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;background:#121824;border:1px solid #222b3a;border-radius:6px;padding:7px 9px;margin-bottom:8px;font-size:11px}
+.meta-item strong{color:#fff}
+.analysis-details{font-size:11px;color:var(--muted);line-height:1.45}
+.analysis-note{margin-top:6px;font-size:10px;color:#6e7681;line-height:1.35}
+.trade-result-box{display:none;margin-top:10px;gap:6px;grid-template-columns:1fr 1fr}
+.win-btn,.loss-btn{color:#fff;border:none;padding:8px;border-radius:6px;font-weight:700;cursor:pointer}
+.win-btn{background:var(--green)}.loss-btn{background:var(--red)}
+.stats-view{display:none}.stats-box{padding:14px;font-size:13px;line-height:1.6}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto;padding-top:4px}
+</style>
 </head>
 <body>
-
-    <header>
-        <div class="logo">🐼 PANDATRADERS PRO</div>
-        <div class="status-badge" id="connStatus">● MULTI-TA</div>
-    </header>
-
-    <!-- ВКЛАДКА: ТОРГІВЛЯ -->
-    <div id="tradeTab">
-        <div class="market-status-box">
-            <span style="color: var(--text-muted); font-size: 11px;">📊 Статус ринку:</span>
-            <div class="market-status-indicator" id="marketStatusText">
-                <span>●</span> Готовий до роботи
-            </div>
-        </div>
-
-        <div class="card">
-            <div class="section-title">Час експірації</div>
-            <div class="timeframes-grid" id="tfContainer">
-                <button type="button" class="tf-btn" onclick="setExpiry('2 хв', this)">2 хв</button>
-                <button type="button" class="tf-btn" onclick="setExpiry('3 хв', this)">3 хв</button>
-                <button type="button" class="tf-btn active" onclick="setExpiry('5 хв', this)">5 хв</button>
-                <button type="button" class="tf-btn" onclick="setExpiry('15 хв', this)">15 хв</button>
-                <button type="button" class="tf-btn" onclick="setExpiry('30 хв', this)">30 хв</button>
-                <button type="button" class="tf-btn" onclick="setExpiry('1 год', this)">1 год</button>
-            </div>
-        </div>
-
-        <button type="button" id="analyzeBtn" class="action-btn" onclick="fetchSignal()">🔍 Отримати мульті-аналіз</button>
-
-        <div class="card">
-            <div class="section-title" id="activeTitle">Глибокий аналіз активу (EURUSD)</div>
-            <div class="analysis-box">
-                <div class="signal-title" id="signalOutput">⏳ Очікування вибору...</div>
-                <div class="analysis-details" id="detailsOutput">Оберіть час експірації, пару та натисніть кнопку «Отримати мульті-аналіз».</div>
-                <div class="analysis-note" id="noteOutput"></div>
-
-                <div class="trade-result-box" id="tradeResultBox">
-                    <button type="button" class="win-btn" onclick="updateStats('win')">✅ Профіт (+)</button>
-                    <button type="button" class="loss-btn" onclick="updateStats('loss')">❌ Збиток (-)</button>
-                </div>
-            </div>
-        </div>
-
-        <div class="card">
-            <div class="section-title">Оберіть актив (19 пар)</div>
-            <div class="assets-grid" id="assetsContainer">
-                <button type="button" class="asset-btn active" onclick="setAsset('EURUSD', this)">EURUSD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('GBPUSD', this)">GBPUSD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('USDJPY', this)">USDJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('USDCHF', this)">USDCHF</button>
-                <button type="button" class="asset-btn" onclick="setAsset('USDCAD', this)">USDCAD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('AUDUSD', this)">AUDUSD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('NZDUSD', this)">NZDUSD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('EURGBP', this)">EURGBP</button>
-                <button type="button" class="asset-btn" onclick="setAsset('EURJPY', this)">EURJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('GBPJPY', this)">GBPJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('EURCHF', this)">EURCHF</button>
-                <button type="button" class="asset-btn" onclick="setAsset('AUDJPY', this)">AUDJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('EURAUD', this)">EURAUD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('GBPAUD', this)">GBPAUD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('AUDCAD', this)">AUDCAD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('CADJPY', this)">CADJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('CHFJPY', this)">CHFJPY</button>
-                <button type="button" class="asset-btn" onclick="setAsset('XAUUSD', this)">XAUUSD</button>
-                <button type="button" class="asset-btn" onclick="setAsset('XAGUSD', this)">XAGUSD</button>
-            </div>
-        </div>
+<header>
+  <div class="logo">🐼 PANDATRADERS PRO</div>
+  <div class="status-badge" id="connStatus">● MULTI-TA</div>
+</header>
+<div id="tradeTab">
+  <div class="market-status-box">
+    <span style="color:var(--muted);font-size:11px;">📊 Статус ринку:</span>
+    <div class="market-status-indicator" id="marketStatusText"><span>●</span> Готовий до роботи</div>
+  </div>
+  <div class="card">
+    <div class="section-title">Час експірації</div>
+    <div class="timeframes-grid" id="tfContainer">
+      <button type="button" class="tf-btn" onclick="setExpiry('2 хв',this)">2 хв</button>
+      <button type="button" class="tf-btn" onclick="setExpiry('3 хв',this)">3 хв</button>
+      <button type="button" class="tf-btn active" onclick="setExpiry('5 хв',this)">5 хв</button>
+      <button type="button" class="tf-btn" onclick="setExpiry('15 хв',this)">15 хв</button>
+      <button type="button" class="tf-btn" onclick="setExpiry('30 хв',this)">30 хв</button>
+      <button type="button" class="tf-btn" onclick="setExpiry('1 год',this)">1 год</button>
     </div>
-
-    <!-- ВКЛАДКА: СТАТИСТИКА -->
-    <div id="statsTab" class="stats-view">
-        <div class="card">
-            <div class="section-title">📊 Статистика ваших сесій</div>
-            <div class="stats-box" id="statsContent">
-                Завантаження статистики...
-            </div>
-        </div>
-        <button type="button" class="action-btn" style="background: #da3633; margin-top: 10px;" onclick="resetStats()">🔄 Скинути статистику</button>
+  </div>
+  <div class="action-row">
+    <button type="button" id="analyzeBtn" class="action-btn" onclick="fetchSignal()">🔍 Отримати мульті-аналіз</button>
+    <label class="force-toggle"><input type="checkbox" id="forceRefreshCheckbox"><span>Без кешу</span></label>
+  </div>
+  <div class="card">
+    <div class="section-title" id="activeTitle">Глибокий аналіз активу (EURUSD)</div>
+    <div class="analysis-box">
+      <div class="signal-title" id="signalOutput">⏳ Очікування вибору...</div>
+      <div class="meta-strip">
+        <span class="meta-item">Ціна: <strong id="priceVal">—</strong></span>
+        <span class="meta-item">Score: <strong id="scoreVal">—</strong></span>
+        <span class="meta-item">Якість: <strong id="qualityVal">—</strong></span>
+        <span class="meta-item">Час: <strong id="timeVal">—</strong></span>
+      </div>
+      <div class="analysis-details" id="detailsOutput">Оберіть час експірації, пару та натисніть кнопку «Отримати мульті-аналіз».</div>
+      <div class="analysis-note" id="noteOutput"></div>
+      <div class="trade-result-box" id="tradeResultBox">
+        <button type="button" class="win-btn" onclick="updateStats('win')">✅ Профіт (+)</button>
+        <button type="button" class="loss-btn" onclick="updateStats('loss')">❌ Збиток (-)</button>
+      </div>
     </div>
-
-    <nav>
-        <button type="button" class="nav-btn active" id="navTrade" onclick="switchTab('trade')">📊 Торгівля</button>
-        <button type="button" class="nav-btn" id="navStats" onclick="switchTab('stats')">📈 Статистика</button>
-    </nav>
-
-    <script>
-        let currentSymbol = 'EURUSD';
-        let currentExpiry = '5 хв';
-        const userId = 'default_user';
-
-        function setExpiry(tf, btnEl) {
-            currentExpiry = tf;
-            document.querySelectorAll('.tf-btn').forEach(btn => btn.classList.remove('active'));
-            if (btnEl) btnEl.classList.add('active');
-        }
-
-        function setAsset(symbol, btnEl) {
-            currentSymbol = symbol;
-            document.querySelectorAll('.asset-btn').forEach(btn => btn.classList.remove('active'));
-            if (btnEl) btnEl.classList.add('active');
-            document.getElementById('activeTitle').innerText = `Глибокий аналіз активу (${symbol})`;
-        }
-
-        function switchTab(tab) {
-            const tradeTab = document.getElementById('tradeTab');
-            const statsTab = document.getElementById('statsTab');
-            const navTrade = document.getElementById('navTrade');
-            const navStats = document.getElementById('navStats');
-
-            if (tab === 'trade') {
-                tradeTab.style.display = 'block';
-                statsTab.style.display = 'none';
-                navTrade.classList.add('active');
-                navStats.classList.remove('active');
-            } else {
-                tradeTab.style.display = 'none';
-                statsTab.style.display = 'block';
-                navStats.classList.add('active');
-                navTrade.classList.remove('active');
-                loadStats();
-            }
-        }
-
-        async function fetchSignal() {
-            const analyzeBtn = document.getElementById('analyzeBtn');
-            const signalEl = document.getElementById('signalOutput');
-            const detailsEl = document.getElementById('detailsOutput');
-            const noteEl = document.getElementById('noteOutput');
-            const statusIndicator = document.getElementById('marketStatusText');
-            const resultBox = document.getElementById('tradeResultBox');
-
-            analyzeBtn.disabled = true;
-            signalEl.innerHTML = "⏳ Аналізуємо ринок...";
-            detailsEl.innerHTML = `Збираємо показники по ${currentSymbol} на експірації ${currentExpiry}...`;
-            noteEl.innerHTML = "";
-            statusIndicator.innerHTML = '<span style="color: #d29922;">●</span> Аналіз ринку...';
-            resultBox.style.display = 'none';
-
-            try {
-                const response = await fetch('/api/signal', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ asset: currentSymbol, expiry: currentExpiry })
-                });
-
-                const data = await response.json();
-
-                if (!response.ok || data.error) {
-                    signalEl.innerHTML = "⚠️ ПОМИЛКА АНАЛІЗУ";
-                    detailsEl.innerHTML = data.error || "Не вдалося отримати дані аналізу.";
-                    statusIndicator.innerHTML = '<span style="color: #da3633;">●</span> Помилка даних';
-                    return;
-                }
-
-                const scoreText = data.score != null ? ` | Score: ${data.score}/100` : '';
-                const qualityText = data.quality ? ` | Якість: ${data.quality}` : '';
-                const priceText = data.price != null ? ` | Ціна: ${data.price}` : '';
-
-                signalEl.innerHTML = `${data.signal}${scoreText}`;
-                detailsEl.innerHTML = `${data.details}${priceText}${qualityText}`;
-                noteEl.innerHTML = data.note || "";
-                statusIndicator.innerHTML = '<span style="color: #3fb950;">●</span> Готовий до роботи';
-                resultBox.style.display = 'grid';
-            } catch (error) {
-                signalEl.innerHTML = "⚠️ ПОМИЛКА АНАЛІЗУ";
-                detailsEl.innerHTML = "Не вдалося отримати відповідь від сервера.";
-                statusIndicator.innerHTML = '<span style="color: #da3633;">●</span> Збій зв’язку';
-            } finally {
-                analyzeBtn.disabled = false;
-            }
-        }
-
-        function getWinRate(data) {
-            return data.win_rate ?? data.winRate ?? data.winrate ?? 0;
-        }
-
-        async function loadStats() {
-            try {
-                const res = await fetch('/api/stats/get', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id: userId })
-                });
-                const data = await res.json();
-                const rate = getWinRate(data);
-                document.getElementById('statsContent').innerHTML = `
-                    ✅ Вдалих (Профіт): <b>${data.wins ?? 0}</b><br>
-                    ❌ Невдалих (Збиток): <b>${data.losses ?? 0}</b><br>
-                    📋 Всього угод: <b>${data.total ?? 0}</b><br>
-                    🎯 Вінрейт (Winrate): <b>${rate}%</b>
-                `;
-            } catch (e) {
-                document.getElementById('statsContent').innerText = "Помилка завантаження статистики.";
-            }
-        }
-
-        async function updateStats(outcome) {
-            try {
-                const res = await fetch('/api/stats/update', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id: userId, result: outcome })
-                });
-                const data = await res.json();
-                if (!res.ok || data.error) {
-                    alert(data.error || "Не вдалося оновити статистику.");
-                    return;
-                }
-                const rate = getWinRate(data);
-                document.getElementById('tradeResultBox').style.display = 'none';
-                alert(`Результат збережено! Всього угод: ${data.total} | Вінрейт: ${rate}%`);
-            } catch (e) {
-                alert("Не вдалося оновити статистику.");
-            }
-        }
-
-        async function resetStats() {
-            if (!confirm("Скинути всю статистику?")) return;
-            try {
-                await fetch('/api/stats/reset', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id: userId })
-                });
-                loadStats();
-                alert("Статистику успішно скинуто.");
-            } catch (e) {
-                alert("Помилка скидання.");
-            }
-        }
-    </script>
+  </div>
+  <div class="card">
+    <div class="section-title">Оберіть актив (19 пар)</div>
+    <div class="assets-grid" id="assetsContainer">
+      <button type="button" class="asset-btn active" onclick="setAsset('EURUSD',this)">EURUSD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('GBPUSD',this)">GBPUSD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('USDJPY',this)">USDJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('USDCHF',this)">USDCHF</button>
+      <button type="button" class="asset-btn" onclick="setAsset('USDCAD',this)">USDCAD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('AUDUSD',this)">AUDUSD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('NZDUSD',this)">NZDUSD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('EURGBP',this)">EURGBP</button>
+      <button type="button" class="asset-btn" onclick="setAsset('EURJPY',this)">EURJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('GBPJPY',this)">GBPJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('EURCHF',this)">EURCHF</button>
+      <button type="button" class="asset-btn" onclick="setAsset('AUDJPY',this)">AUDJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('EURAUD',this)">EURAUD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('GBPAUD',this)">GBPAUD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('AUDCAD',this)">AUDCAD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('CADJPY',this)">CADJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('CHFJPY',this)">CHFJPY</button>
+      <button type="button" class="asset-btn" onclick="setAsset('XAUUSD',this)">XAUUSD</button>
+      <button type="button" class="asset-btn" onclick="setAsset('XAGUSD',this)">XAGUSD</button>
+    </div>
+  </div>
+</div>
+<div id="statsTab" class="stats-view">
+  <div class="card">
+    <div class="section-title">📊 Статистика ваших сесій</div>
+    <div class="stats-box" id="statsContent">Завантаження статистики...</div>
+  </div>
+  <button type="button" class="action-btn" style="background:var(--red);margin-top:10px;" onclick="resetStats()">🔄 Скинути статистику</button>
+</div>
+<nav>
+  <button type="button" class="nav-btn active" id="navTrade" onclick="switchTab('trade')">📊 Торгівля</button>
+  <button type="button" class="nav-btn" id="navStats" onclick="switchTab('stats')">📈 Статистика</button>
+</nav>
+<script>
+let currentSymbol='EURUSD',currentExpiry='5 хв';const userId='default_user';
+function setExpiry(tf,el){currentExpiry=tf;document.querySelectorAll('.tf-btn').forEach(b=>b.classList.remove('active'));if(el)el.classList.add('active')}
+function setAsset(sym,el){currentSymbol=sym;document.querySelectorAll('.asset-btn').forEach(b=>b.classList.remove('active'));if(el)el.classList.add('active');document.getElementById('activeTitle').innerText=`Глибокий аналіз активу (${sym})`}
+function switchTab(tab){const t=tab==='trade';document.getElementById('tradeTab').style.display=t?'block':'none';document.getElementById('statsTab').style.display=t?'none':'block';document.getElementById('navTrade').classList.toggle('active',t);document.getElementById('navStats').classList.toggle('active',!t);if(!t)loadStats()}
+function formatTime(iso){if(!iso)return new Date().toLocaleTimeString('uk-UA',{hour12:false});const d=new Date(iso);return Number.isNaN(d.getTime())?'—':d.toLocaleTimeString('uk-UA',{hour12:false})}
+async function fetchSignal(){
+  const btn=document.getElementById('analyzeBtn'),force=document.getElementById('forceRefreshCheckbox').checked,sig=document.getElementById('signalOutput'),det=document.getElementById('detailsOutput'),note=document.getElementById('noteOutput'),st=document.getElementById('marketStatusText'),box=document.getElementById('tradeResultBox');
+  btn.disabled=true;sig.innerHTML="⏳ Аналізуємо ринок...";det.innerHTML=`Збираємо показники по ${currentSymbol} на експірації ${currentExpiry}...`;note.innerHTML="";st.innerHTML='<span style="color:#d29922;">●</span> Аналіз ринку...';box.style.display='none';
+  try{
+    const r=await fetch('/api/signal',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:currentSymbol,expiry:currentExpiry,force_refresh:force})});
+    const d=await r.json();
+    if(!r.ok||d.error){sig.innerHTML="⚠️ ПОМИЛКА АНАЛІЗУ";det.innerHTML=d.error||"Не вдалося отримати дані аналізу.";st.innerHTML='<span style="color:#da3633;">●</span> Помилка даних';return}
+    sig.innerHTML=d.signal||d.direction||"—";
+    document.getElementById('priceVal').innerText=d.price!=null?d.price:"—";
+    document.getElementById('scoreVal').innerText=d.score!=null?`${d.score}/100`:"—";
+    document.getElementById('qualityVal').innerText=d.quality||"—";
+    document.getElementById('timeVal').innerText=formatTime(d.updated_at);
+    det.innerHTML=d.details||"Деталі відсутні.";note.innerHTML=d.note||"";
+    st.innerHTML='<span style="color:#3fb950;">●</span> Готовий до роботи';box.style.display='grid';
+  }catch(e){sig.innerHTML="⚠️ ПОМИЛКА АНАЛІЗУ";det.innerHTML="Не вдалося отримати відповідь від сервера.";st.innerHTML='<span style="color:#da3633;">●</span> Збій зв’язку'}
+  finally{btn.disabled=false}
+}
+const getRate=d=>d.win_rate??d.winRate??d.winrate??0;
+async function loadStats(){
+  try{
+    const r=await fetch('/api/stats/get',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId})});
+    const d=await r.json();
+    document.getElementById('statsContent').innerHTML=`✅ Вдалих (Профіт): <b>${d.wins??0}</b><br>❌ Невдалих (Збиток): <b>${d.losses??0}</b><br>📋 Всього угод: <b>${d.total??0}</b><br>🎯 Вінрейт (Winrate): <b>${getRate(d)}%</b>`;
+  }catch(e){document.getElementById('statsContent').innerText="Помилка завантаження статистики."}
+}
+async function updateStats(outcome){
+  try{
+    const r=await fetch('/api/stats/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId,result:outcome})});
+    const d=await r.json();
+    if(!r.ok||d.error){alert(d.error||"Не вдалося оновити статистику.");return}
+    document.getElementById('tradeResultBox').style.display='none';
+    alert(`Результат збережено! Всього угод: ${d.total} | Вінрейт: ${getRate(d)}%`);
+  }catch(e){alert("Не вдалося оновити статистику.")}
+}
+async function resetStats(){
+  if(!confirm("Скинути всю статистику?"))return;
+  try{
+    await fetch('/api/stats/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:userId})});
+    loadStats();alert("Статистику успішно скинуто.");
+  }catch(e){alert("Помилка скидання.")}
+}
+</script>
 </body>
-                    </html>
-                    
+                                                           </html>
+                                                           
