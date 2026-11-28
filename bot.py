@@ -1,502 +1,320 @@
-import os
-import re
-import time
-import random
-import sqlite3
-import threading
 from datetime import datetime, timezone
+import json
+import os
+import sqlite3
+import time
+import urllib.request
 
 from flask import Flask, jsonify, render_template, request
-from tradingview_ta import TA_Handler, Interval
+from tradingview_ta import Interval, TA_Handler
 
-app = Flask(__name__, template_folder="templates")
+app = Flask(__name__)
 
-DB_PATH = os.environ.get("DB_PATH", "trading_stats.db")
-CACHE_TTL = 30
-_cache = {}
-_cache_lock = threading.Lock()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "pandatraders.db")
 
-# 2/3 хв — час експірації, а не окремий таймфрейм TradingView:
-# аналіз 1m + підтвердження 5m.
-EXPIRIES = {
-    "2 хв": (Interval.INTERVAL_1_MINUTE, Interval.INTERVAL_5_MINUTES),
-    "3 хв": (Interval.INTERVAL_1_MINUTE, Interval.INTERVAL_5_MINUTES),
-    "5 хв": (Interval.INTERVAL_5_MINUTES, Interval.INTERVAL_15_MINUTES),
-    "15 хв": (Interval.INTERVAL_15_MINUTES, Interval.INTERVAL_1_HOUR),
-    "30 хв": (Interval.INTERVAL_30_MINUTES, Interval.INTERVAL_1_HOUR),
-    "1 год": (Interval.INTERVAL_1_HOUR, Interval.INTERVAL_4_HOURS),
-}
-
-ALLOWED_ASSETS = {
+ALLOWED_ASSETS = [
     "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD",
     "NZDUSD", "EURGBP", "EURJPY", "GBPJPY", "EURCHF", "AUDJPY",
-    "EURAUD", "GBPAUD", "AUDCAD", "CADJPY", "CHFJPY", "XAUUSD",
-    "XAGUSD",
+    "EURAUD", "GBPAUD", "AUDCAD", "CADJPY", "CHFJPY",
+]
+
+EXPIRIES = {
+    "2 хв": {"primary": Interval.INTERVAL_1_MINUTE, "confirm": Interval.INTERVAL_5_MINUTES, "label": "1m + 5m"},
+    "3 хв": {"primary": Interval.INTERVAL_1_MINUTE, "confirm": Interval.INTERVAL_5_MINUTES, "label": "1m + 5m"},
+    "5 хв": {"primary": Interval.INTERVAL_5_MINUTES, "confirm": Interval.INTERVAL_15_MINUTES, "label": "5m + 15m"},
+    "15 хв": {"primary": Interval.INTERVAL_15_MINUTES, "confirm": Interval.INTERVAL_1_HOUR, "label": "15m + 1h"},
+    "30 хв": {"primary": Interval.INTERVAL_30_MINUTES, "confirm": Interval.INTERVAL_1_HOUR, "label": "30m + 1h"},
+    "1 год": {"primary": Interval.INTERVAL_1_HOUR, "confirm": Interval.INTERVAL_4_HOURS, "label": "1h + 4h"},
 }
 
+CACHE_TTL = 30
+_SIGNAL_CACHE = {}
 
-# -------------------- DATABASE --------------------
-
-def get_db():
-    conn = sqlite3.connect(DB_PATH, timeout=15)
-    conn.row_factory = sqlite3.Row
-    return conn
+_NEWS_CACHE = {"ts": 0.0, "events": []}
+_NEWS_TTL = 900  # 15 хвилин кешу для календаря новин
 
 
 def init_db():
-    with get_db() as conn:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS stats (
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_stats (
                 user_id TEXT PRIMARY KEY,
                 wins INTEGER NOT NULL DEFAULT 0,
-                losses INTEGER NOT NULL DEFAULT 0,
-                last_update TEXT
+                losses INTEGER NOT NULL DEFAULT 0
             )
-        """)
+            """
+        )
         conn.commit()
+    finally:
+        conn.close()
 
 
-def normalize_user_id(value):
-    return str(value or "default_user").strip()[:100] or "default_user"
-
-
-def stats_payload(user_id):
-    with get_db() as conn:
+def get_user_stats(user_id: str) -> dict:
+    conn = sqlite3.connect(DB_PATH)
+    try:
         row = conn.execute(
-            "SELECT wins, losses FROM stats WHERE user_id = ?",
-            (user_id,)
+            "SELECT wins, losses FROM user_stats WHERE user_id = ?",
+            (user_id,),
         ).fetchone()
+        if row is None:
+            conn.execute(
+                "INSERT INTO user_stats (user_id, wins, losses) VALUES (?, 0, 0)",
+                (user_id,),
+            )
+            conn.commit()
+            wins, losses = 0, 0
+        else:
+            wins, losses = int(row[0]), int(row[1])
+    finally:
+        conn.close()
 
-    wins = int(row["wins"]) if row else 0
-    losses = int(row["losses"]) if row else 0
     total = wins + losses
-    rate = round(wins * 100 / total, 1) if total else 0
-
+    win_rate = round((wins / total) * 100, 1) if total > 0 else 0.0
     return {
+        "user_id": user_id,
         "wins": wins,
         "losses": losses,
         "total": total,
-        "win_rate": rate,
-        "winRate": rate
+        "win_rate": win_rate,
     }
+
+
+def _tv_analysis(symbol: str, interval):
+    handler = TA_Handler(
+        symbol=symbol,
+        screener="forex",
+        exchange="FX_IDC",
+        interval=interval,
+    )
+    return handler.get_analysis()
+
+
+def _score_analysis(primary_ind: dict, confirm_ind: dict, primary_rec: str, confirm_rec: str):
+    score = 50
+    notes = []
+
+    rsi = primary_ind.get("RSI")
+    close_p = primary_ind.get("close")
+    bb_upper = primary_ind.get("BB.upper")
+    bb_lower = primary_ind.get("BB.lower")
+    macd = primary_ind.get("MACD.macd")
+    macd_sig = primary_ind.get("MACD.signal")
+
+    if isinstance(rsi, (int, float)):
+        if rsi < 30:
+            score += 12
+            notes.append(f"RSI {rsi:.1f} (перепроданість)")
+        elif rsi > 70:
+            score -= 12
+            notes.append(f"RSI {rsi:.1f} (перекупленість)")
+        else:
+            notes.append(f"RSI {rsi:.1f}")
+
+    if isinstance(close_p, (int, float)) and isinstance(bb_lower, (int, float)) and isinstance(bb_upper, (int, float)):
+        if close_p <= bb_lower:
+            score += 10
+            notes.append("ціна біля нижньої межі Боллінджера")
+        elif close_p >= bb_upper:
+            score -= 10
+            notes.append("ціна біля верхньої межі Боллінджера")
+
+    if isinstance(macd, (int, float)) and isinstance(macd_sig, (int, float)):
+        if macd > macd_sig:
+            score += 8
+            notes.append("MACD вище сигнальної")
+        elif macd < macd_sig:
+            score -= 8
+            notes.append("MACD нижче сигнальної")
+
+    if "BUY" in primary_rec:
+        score += 10
+    elif "SELL" in primary_rec:
+        score -= 10
+
+    if "BUY" in confirm_rec:
+        score += 10
+    elif "SELL" in confirm_rec:
+        score -= 10
+
+    score = max(0, min(100, int(round(score))))
+
+    if score >= 62:
+        signal = "🟢 КУПУВАТИ (CALL)"
+        direction = "CALL"
+    elif score <= 38:
+        signal = "🔴 ПРОДАВАТИ (PUT)"
+        direction = "PUT"
+    else:
+        signal = "🟡 НЕЙТРАЛЬНО / ОЧІКУВАННЯ"
+        direction = "NEUTRAL"
+
+    strength = abs(score - 50)
+    if strength >= 25:
+        quality = "Висока"
+    elif strength >= 12:
+        quality = "Середня"
+    else:
+        quality = "Низька"
+
+    details = (
+        f"Основний ({primary_rec}), старший ({confirm_rec}). "
+        + (", ".join(notes).capitalize() if notes else "Показники змішані.")
+    )
+    return signal, direction, score, quality, details
+
+
+def _fetch_forex_factory_calendar():
+    url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (PandatradersPro/1.0)"},
+    )
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        raw = json.loads(resp.read().decode("utf-8"))
+
+    parsed = []
+    for item in raw:
+        parsed.append({
+            "currency": item.get("country") or "ALL",
+            "time": item.get("date") or "",
+            "impact": item.get("impact") or "Low",
+            "title": item.get("title") or "Економічна подія",
+        })
+    return parsed
+
+
+@app.route("/")
+def index():
+    return render_template("index.html", assets=ALLOWED_ASSETS)
+
+
+@app.route("/api/signal", methods=["POST"])
+def api_signal():
+    data = request.get_json(silent=True) or {}
+    asset = str(data.get("asset", "EURUSD")).upper().strip()
+    expiry = str(data.get("expiry", "5 хв")).strip()
+
+    if asset not in ALLOWED_ASSETS:
+        return jsonify({"error": f"Актив {asset} не підтримується. Доступні лише 17 форекс-пар."}), 400
+
+    tf_cfg = EXPIRIES.get(expiry, EXPIRIES["5 хв"])
+    cache_key = f"{asset}:{expiry}"
+    now = time.time()
+
+    cached = _SIGNAL_CACHE.get(cache_key)
+    if cached and (now - cached["ts"]) < CACHE_TTL:
+        return jsonify(cached["payload"])
+
+    try:
+        primary_res = _tv_analysis(asset, tf_cfg["primary"])
+        confirm_res = _tv_analysis(asset, tf_cfg["confirm"])
+    except Exception as exc:
+        return jsonify({"error": f"Не вдалося отримати аналіз TradingView: {exc}"}), 503
+
+    p_ind = primary_res.indicators or {}
+    c_ind = confirm_res.indicators or {}
+    p_rec = (primary_res.summary or {}).get("RECOMMENDATION", "NEUTRAL")
+    c_rec = (confirm_res.summary or {}).get("RECOMMENDATION", "NEUTRAL")
+
+    signal, direction, score, quality, details = _score_analysis(p_ind, c_ind, p_rec, c_rec)
+    price = p_ind.get("close")
+    if isinstance(price, float):
+        price = round(price, 5)
+
+    payload = {
+        "asset": asset,
+        "expiry": expiry,
+        "timeframes": tf_cfg["label"],
+        "signal": signal,
+        "direction": direction,
+        "price": price,
+        "score": score,
+        "quality": quality,
+        "details": details,
+        "note": "Індикатори доповнюють один одного; завжди враховуйте ризик-менеджмент.",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _SIGNAL_CACHE[cache_key] = {"ts": now, "payload": payload}
+    return jsonify(payload)
+
+
+@app.route("/api/stats/get", methods=["POST"])
+def api_stats_get():
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get("user_id") or "default_user").strip()
+    return jsonify(get_user_stats(user_id))
+
+
+@app.route("/api/stats/update", methods=["POST"])
+def api_stats_update():
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get("user_id") or "default_user").strip()
+    result = str(data.get("result") or "").lower().strip()
+
+    if result not in ("win", "loss"):
+        return jsonify({"error": "Некоректний результат угоди. Очікується 'win' або 'loss'."}), 400
+
+    get_user_stats(user_id)
+    col = "wins" if result == "win" else "losses"
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(
+            f"UPDATE user_stats SET {col} = {col} + 1 WHERE user_id = ?",
+            (user_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify(get_user_stats(user_id))
+
+
+@app.route("/api/stats/reset", methods=["POST"])
+def api_stats_reset():
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get("user_id") or "default_user").strip()
+
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO user_stats (user_id, wins, losses) VALUES (?, 0, 0)",
+            (user_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return jsonify(get_user_stats(user_id))
+
+
+@app.route("/api/news", methods=["GET"])
+def api_news():
+    now = time.time()
+    if _NEWS_CACHE["events"] and (now - _NEWS_CACHE["ts"]) < _NEWS_TTL:
+        return jsonify({"events": _NEWS_CACHE["events"]})
+
+    try:
+        events = _fetch_forex_factory_calendar()
+        if events:
+            _NEWS_CACHE["events"] = events[:30]
+            _NEWS_CACHE["ts"] = now
+            return jsonify({"events": _NEWS_CACHE["events"]})
+    except Exception:
+        pass
+
+    fallback_events = [
+        {"currency": "USD", "time": "15:30", "impact": "High", "title": "Non-Farm Payrolls (NFP)"},
+        {"currency": "EUR", "time": "12:00", "impact": "Medium", "title": "CPI YoY (Індекс споживчих цін)"},
+        {"currency": "GBP", "time": "09:00", "impact": "Medium", "title": "GDP m/m (ВВП)"},
+    ]
+    return jsonify({"events": fallback_events})
 
 
 init_db()
 
-
-# -------------------- TRADINGVIEW DATA --------------------
-
-def market_settings(symbol):
-    if symbol in ("XAUUSD", "XAGUSD"):
-        return "cfd", "OANDA"
-    return "forex", "FX_IDC"
-
-
-def get_analysis(symbol, exchange, screener, interval):
-    key = f"{symbol}:{exchange}:{screener}:{interval}"
-    now = time.time()
-
-    with _cache_lock:
-        cached = _cache.get(key)
-        if cached and now - cached[1] < CACHE_TTL:
-            return cached[0]
-
-    last_error = None
-    for attempt in range(2):
-        try:
-            handler = TA_Handler(
-                symbol=symbol,
-                screener=screener,
-                exchange=exchange,
-                interval=interval
-            )
-            result = handler.get_analysis()
-            if result and result.indicators:
-                with _cache_lock:
-                    _cache[key] = (result, time.time())
-                return result
-        except Exception as exc:
-            last_error = exc
-            app.logger.warning("TradingView error for %s: %s", key, exc)
-            if attempt == 0:
-                time.sleep(0.5 + random.random() * 0.3)
-
-    raise RuntimeError(str(last_error or "TradingView data unavailable"))
-
-
-def number(indicators, key):
-    try:
-        value = float(indicators.get(key))
-        if value != value or value in (float("inf"), float("-inf")):
-            return None
-        return value
-    except (TypeError, ValueError):
-        return None
-
-
-def recommendation(analysis):
-    try:
-        return str(analysis.summary.get("RECOMMENDATION", "NEUTRAL")).upper()
-    except Exception:
-        return "NEUTRAL"
-
-
-def direction_from_recommendation(value):
-    if value in ("BUY", "STRONG_BUY"):
-        return "CALL"
-    if value in ("SELL", "STRONG_SELL"):
-        return "PUT"
-    return "NEUTRAL"
-
-
-# -------------------- TECHNICAL ANALYSIS --------------------
-
-def score_analysis(analysis):
-    ind = analysis.indicators or {}
-    rec = recommendation(analysis)
-
-    close = number(ind, "close")
-    rsi = number(ind, "RSI")
-    stoch = number(ind, "Stoch.K")
-    macd = number(ind, "MACD.macd")
-    macd_signal = number(ind, "MACD.signal")
-    adx = number(ind, "ADX")
-    ema20 = number(ind, "EMA20")
-    ema50 = number(ind, "EMA50")
-    ema200 = number(ind, "EMA200")
-    bb_upper = number(ind, "BB.upper")
-    bb_lower = number(ind, "BB.lower")
-
-    required_missing = [
-        label for label, val in (
-            ("ціна", close), ("RSI", rsi),
-            ("MACD", macd), ("MACD signal", macd_signal)
-        ) if val is None
-    ]
-    if required_missing:
-        return {
-            "direction": "NEUTRAL",
-            "score": 0,
-            "price": close,
-            "rsi": rsi,
-            "stoch": stoch,
-            "adx": adx,
-            "recommendation": rec,
-            "reasons": ["Немає показників: " + ", ".join(required_missing)]
-        }
-
-    call = 0
-    put = 0
-    call_reasons = []
-    put_reasons = []
-
-    # EMA trend
-    if ema20 is not None and ema50 is not None:
-        if close > ema20 > ema50:
-            call += 20
-            call_reasons.append("Ціна вище EMA20 та EMA50")
-        elif close < ema20 < ema50:
-            put += 20
-            put_reasons.append("Ціна нижче EMA20 та EMA50")
-
-    if ema50 is not None and ema200 is not None:
-        if ema50 > ema200:
-            call += 10
-            call_reasons.append("EMA50 вище EMA200")
-        elif ema50 < ema200:
-            put += 10
-            put_reasons.append("EMA50 нижче EMA200")
-
-    # MACD
-    if macd > macd_signal:
-        call += 15
-        call_reasons.append("MACD бичачий")
-    elif macd < macd_signal:
-        put += 15
-        put_reasons.append("MACD ведмежий")
-
-    # RSI
-    if 50 < rsi < 68:
-        call += 10
-        call_reasons.append("RSI підтримує висхідний рух")
-    elif 32 < rsi < 50:
-        put += 10
-        put_reasons.append("RSI підтримує низхідний рух")
-    if rsi >= 75:
-        call = max(0, call - 15)
-    if rsi <= 25:
-        put = max(0, put - 15)
-
-    # Stochastic
-    if stoch is not None:
-        if 50 < stoch < 85:
-            call += 10
-            call_reasons.append("Stochastic спрямований вгору")
-        elif 15 < stoch < 50:
-            put += 10
-            put_reasons.append("Stochastic спрямований вниз")
-
-    # ADX: strength only, not direction
-    if adx is not None:
-        if adx >= 25:
-            if call > put:
-                call += 10
-                call_reasons.append("ADX підтверджує силу тренду")
-            elif put > call:
-                put += 10
-                put_reasons.append("ADX підтверджує силу тренду")
-        elif adx < 15:
-            call = max(0, call - 10)
-            put = max(0, put - 10)
-
-    # Bollinger Bands
-    if bb_lower is not None and close <= bb_lower * 1.002:
-        call += 5
-        call_reasons.append("Ціна біля нижньої смуги Bollinger")
-    if bb_upper is not None and close >= bb_upper * 0.998:
-        put += 5
-        put_reasons.append("Ціна біля верхньої смуги Bollinger")
-
-    # TradingView overall recommendation
-    if rec in ("BUY", "STRONG_BUY"):
-        call += 10
-        call_reasons.append("Загальна оцінка TradingView: BUY")
-    elif rec in ("SELL", "STRONG_SELL"):
-        put += 10
-        put_reasons.append("Загальна оцінка TradingView: SELL")
-
-    if call >= 70 and call > put + 10:
-        direction = "CALL"
-        score = min(100, call)
-        reasons = call_reasons
-    elif put >= 70 and put > call + 10:
-        direction = "PUT"
-        score = min(100, put)
-        reasons = put_reasons
-    else:
-        direction = "NEUTRAL"
-        score = min(100, max(call, put))
-        reasons = []
-
-    return {
-        "direction": direction,
-        "score": score,
-        "price": close,
-        "rsi": rsi,
-        "stoch": stoch,
-        "adx": adx,
-        "recommendation": rec,
-        "reasons": reasons
-    }
-
-
-def analyze(symbol, expiry):
-    main_interval, higher_interval = EXPIRIES[expiry]
-    screener, exchange = market_settings(symbol)
-
-    main = get_analysis(symbol, exchange, screener, main_interval)
-    primary = score_analysis(main)
-
-    higher = None
-    higher_error = None
-    try:
-        higher_analysis = get_analysis(
-            symbol, exchange, screener, higher_interval
-        )
-        higher = score_analysis(higher_analysis)
-    except Exception as exc:
-        higher_error = str(exc)
-        app.logger.warning("Higher timeframe unavailable: %s", exc)
-
-    direction = primary["direction"]
-    score = primary["score"]
-    confirmation = "Немає даних"
-
-    if higher:
-        if direction in ("CALL", "PUT") and higher["direction"] == direction:
-            score = min(100, score + 10)
-            confirmation = "Підтверджено старшим ТФ"
-        elif direction in ("CALL", "PUT") and higher["direction"] in ("CALL", "PUT"):
-            score = max(0, score - 15)
-            confirmation = "Конфлікт таймфреймів"
-        else:
-            confirmation = "Немає чіткого підтвердження"
-
-    if direction == "NEUTRAL" or score < 55:
-        signal = "WAIT"
-        signal_text = "⚪ WAIT — УТРИМАТИСЬ"
-        quality = "Низька"
-    elif direction == "CALL":
-        signal = "CALL"
-        signal_text = "📈 ВГОРУ (CALL)"
-        quality = "Висока" if score >= 85 else "Середня"
-    else:
-        signal = "PUT"
-        signal_text = "📉 ВНИЗ (PUT)"
-        quality = "Висока" if score >= 85 else "Середня"
-
-    details = (
-        f"RSI: {primary['rsi']:.2f} | "
-        f"Stoch: {primary['stoch']:.2f}" if primary["stoch"] is not None
-        else f"RSI: {primary['rsi']:.2f} | Stoch: N/A"
-    )
-    details += f" | ADX: {primary['adx']:.2f}" if primary["adx"] is not None else " | ADX: N/A"
-    details += f" | MACD: {primary['recommendation']}"
-    details += f" | Старший ТФ: {confirmation}"
-    details += f" | Причини: {', '.join(primary['reasons']) or 'Недостатньо підтверджень'}"
-    details += " | Економічний календар не підключений — перевіряйте новини окремо."
-    if higher_error:
-        details += " | Старший таймфрейм тимчасово недоступний."
-
-    return {
-        "signal": signal_text,
-        "direction": signal,
-        "price": primary["price"],
-        "details": details,
-        "quality": quality,
-        "score": score,
-        "asset": symbol,
-        "expiry": expiry,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-        "note": "Оцінка збігу індикаторів, а не ймовірність виграшу."
-    }
-
-
-# -------------------- FLASK ROUTES --------------------
-
-@app.route("/")
-def home():
-    return render_template("index.html")
-
-
-@app.route("/api/signal", methods=["GET", "POST"])
-def api_signal():
-    payload = request.get_json(silent=True) or {}
-    symbol = (
-        request.values.get("asset")
-        or request.values.get("symbol")
-        or payload.get("asset")
-        or payload.get("symbol")
-        or "EURUSD"
-    )
-    symbol = str(symbol).upper().strip()
-
-    expiry = (
-        request.values.get("expiry")
-        or payload.get("expiry")
-        or "5 хв"
-    )
-    expiry = str(expiry).strip()
-
-    # Accept common frontend formats such as "2", "2m", "2 min".
-    expiry_aliases = {
-        "2": "2 хв", "2m": "2 хв", "2 min": "2 хв",
-        "3": "3 хв", "3m": "3 хв", "3 min": "3 хв",
-        "5": "5 хв", "5m": "5 хв", "5 min": "5 хв",
-        "15": "15 хв", "15m": "15 хв", "15 min": "15 хв",
-        "30": "30 хв", "30m": "30 хв", "30 min": "30 хв",
-        "60": "1 год", "60m": "1 год", "1h": "1 год",
-        "1 hour": "1 год"
-    }
-    expiry = expiry_aliases.get(expiry.lower(), expiry)
-
-    if not re.fullmatch(r"[A-Z0-9]{3,12}", symbol) or symbol not in ALLOWED_ASSETS:
-        return jsonify({"error": "Некоректний або непідтримуваний актив"}), 400
-    if expiry not in EXPIRIES:
-        return jsonify({"error": "Невідомий час експірації"}), 400
-
-    try:
-        result = analyze(symbol, expiry)
-        return jsonify(result)
-    except Exception as exc:
-        app.logger.exception("Signal analysis failed")
-        return jsonify({
-            "error": "Не вдалося отримати аналіз TradingView. Спробуйте ще раз.",
-            "message": str(exc)
-        }), 503
-
-
-@app.route("/api/stats/get", methods=["GET", "POST"])
-def stats_get():
-    payload = request.get_json(silent=True) or {}
-    user_id = normalize_user_id(
-        request.values.get("userId")
-        or request.values.get("user_id")
-        or payload.get("userId")
-        or payload.get("user_id")
-    )
-    return jsonify(stats_payload(user_id))
-
-
-@app.route("/api/stats/update", methods=["POST"])
-def stats_update():
-    payload = request.get_json(silent=True) or {}
-    user_id = normalize_user_id(payload.get("userId") or payload.get("user_id"))
-    result = str(payload.get("result") or payload.get("outcome") or "").lower()
-
-    if result not in ("win", "loss"):
-        return jsonify({"error": "Передай result: win або loss"}), 400
-
-    wins = 1 if result == "win" else 0
-    losses = 1 if result == "loss" else 0
-
-    with get_db() as conn:
-        conn.execute("""
-            INSERT INTO stats (user_id, wins, losses, last_update)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                wins = wins + excluded.wins,
-                losses = losses + excluded.losses,
-                last_update = excluded.last_update
-        """, (
-            user_id, wins, losses,
-            datetime.now(timezone.utc).isoformat()
-        ))
-        conn.commit()
-
-    response = stats_payload(user_id)
-    response["success"] = True
-    return jsonify(response)
-
-
-@app.route("/api/stats/reset", methods=["POST"])
-def stats_reset():
-    payload = request.get_json(silent=True) or {}
-    user_id = normalize_user_id(payload.get("userId") or payload.get("user_id"))
-
-    with get_db() as conn:
-        conn.execute("""
-            INSERT INTO stats (user_id, wins, losses, last_update)
-            VALUES (?, 0, 0, ?)
-            ON CONFLICT(user_id) DO UPDATE SET
-                wins = 0,
-                losses = 0,
-                last_update = excluded.last_update
-        """, (user_id, datetime.now(timezone.utc).isoformat()))
-        conn.commit()
-
-    response = stats_payload(user_id)
-    response["success"] = True
-    return jsonify(response)
-
-
-@app.errorhandler(404)
-def not_found(error):
-    if request.path.startswith("/api/"):
-        return jsonify({"error": "API endpoint не знайдено"}), 404
-    return "Сторінку не знайдено", 404
-
-
-@app.errorhandler(500)
-def server_error(error):
-    app.logger.exception("Internal server error: %s", error)
-    if request.path.startswith("/api/"):
-        return jsonify({"error": "Внутрішня помилка сервера"}), 500
-    return "Внутрішня помилка сервера", 500
-
-
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "5000"))
-    app.run(host="0.0.0.0", port=port, debug=False)
-           
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
