@@ -94,57 +94,96 @@ def _tv_analysis(symbol: str, interval):
 
 def _score_analysis(primary_ind: dict, confirm_ind: dict, primary_rec: str, confirm_rec: str):
     score = 50
-    notes = []
+    reasons = []
 
     rsi = primary_ind.get("RSI")
-    close_p = primary_ind.get("close")
-    bb_upper = primary_ind.get("BB.upper")
-    bb_lower = primary_ind.get("BB.lower")
+    stoch = primary_ind.get("Stoch.K")
     macd = primary_ind.get("MACD.macd")
     macd_sig = primary_ind.get("MACD.signal")
+    active_close = primary_ind.get("close")
+    bb_upper = primary_ind.get("BB.upper")
+    bb_lower = primary_ind.get("BB.lower")
+    ema20 = primary_ind.get("EMA20")
+    ema50 = primary_ind.get("EMA50")
 
     if isinstance(rsi, (int, float)):
         if rsi < 30:
-            score += 12
-            notes.append(f"RSI {rsi:.1f} (перепроданість)")
+            score += 15
+            reasons.append(f"RSI {rsi:.1f} сигналізує про перепроданість (+15 до потенціалу росту)")
         elif rsi > 70:
-            score -= 12
-            notes.append(f"RSI {rsi:.1f} (перекупленість)")
+            score -= 15
+            reasons.append(f"RSI {rsi:.1f} вказує на перекупленість (-15 до потенціалу росту)")
         else:
-            notes.append(f"RSI {rsi:.1f}")
+            if 40 <= rsi <= 60:
+                zone_txt = "у нейтральній зоні"
+            elif rsi > 50:
+                zone_txt = "вище середини (помірний бичачий імпульс)"
+            else:
+                zone_txt = "нижче середини (помірний ведмежий тиск)"
+            reasons.append(f"RSI {rsi:.1f} знаходиться {zone_txt}")
 
-    if isinstance(close_p, (int, float)) and isinstance(bb_lower, (int, float)) and isinstance(bb_upper, (int, float)):
-        if close_p <= bb_lower:
+    if isinstance(stoch, (int, float)):
+        if stoch < 20:
             score += 10
-            notes.append("ціна біля нижньої межі Боллінджера")
-        elif close_p >= bb_upper:
+            reasons.append(f"Stochastic K ({stoch:.1f}) у зоні перепроданості")
+        elif stoch > 80:
             score -= 10
-            notes.append("ціна біля верхньої межі Боллінджера")
+            reasons.append(f"Stochastic K ({stoch:.1f}) у зоні перекупленості")
+        else:
+            reasons.append(f"Stochastic K ({stoch:.1f}) у нейтральному діапазоні")
 
     if isinstance(macd, (int, float)) and isinstance(macd_sig, (int, float)):
         if macd > macd_sig:
-            score += 8
-            notes.append("MACD вище сигнальної")
+            score += 12
+            reasons.append("MACD вище сигнальної лінії (імпульс на покупку)")
         elif macd < macd_sig:
-            score -= 8
-            notes.append("MACD нижче сигнальної")
+            score -= 12
+            reasons.append("MACD нижче сигнальної лінії (імпульс на продаж)")
 
-    if "BUY" in primary_rec:
-        score += 10
-    elif "SELL" in primary_rec:
-        score -= 10
+    if isinstance(active_close, (int, float)):
+        if isinstance(bb_lower, (int, float)) and active_close <= bb_lower:
+            score += 10
+            reasons.append(f"Ціна {active_close:.5f} торкається нижньої межі Боллінджера (можливий відскок вгору)")
+        elif isinstance(bb_upper, (int, float)) and active_close >= bb_upper:
+            score -= 10
+            reasons.append(f"Ціна {active_close:.5f} торкається верхньої межі Боллінджера (можливий відкат вниз)")
+        else:
+            reasons.append(f"Ціна {active_close:.5f} всередині смуг Боллінджера")
 
-    if "BUY" in confirm_rec:
-        score += 10
-    elif "SELL" in confirm_rec:
-        score -= 10
+        if isinstance(ema20, (int, float)) and isinstance(ema50, (int, float)):
+            if active_close > ema20 > ema50:
+                score += 8
+                reasons.append("Ціна вище EMA20 та EMA50 (висхідна структура)")
+            elif active_close < ema20 < ema50:
+                score -= 8
+                reasons.append("Ціна нижче EMA20 та EMA50 (низхідна структура)")
+
+    tv_weight = 15
+    if primary_rec in ("STRONG_BUY", "BUY"):
+        score += tv_weight
+        reasons.append(f"Основний ТФ TradingView: {primary_rec}")
+    elif primary_rec in ("STRONG_SELL", "SELL"):
+        score -= tv_weight
+        reasons.append(f"Основний ТФ TradingView: {primary_rec}")
+    else:
+        reasons.append(f"Основний ТФ TradingView: {primary_rec}")
+
+    conf_weight = 8
+    if confirm_rec in ("STRONG_BUY", "BUY"):
+        score += conf_weight
+        reasons.append(f"Старший ТФ підтверджує рух вгору ({confirm_rec})")
+    elif confirm_rec in ("STRONG_SELL", "SELL"):
+        score -= conf_weight
+        reasons.append(f"Старший ТФ підтверджує рух вниз ({confirm_rec})")
+    else:
+        reasons.append(f"Старший ТФ нейтральний ({confirm_rec})")
 
     score = max(0, min(100, int(round(score))))
 
-    if score >= 62:
+    if score >= 65:
         signal = "🟢 КУПУВАТИ (CALL)"
         direction = "CALL"
-    elif score <= 38:
+    elif score <= 35:
         signal = "🔴 ПРОДАВАТИ (PUT)"
         direction = "PUT"
     else:
@@ -152,17 +191,14 @@ def _score_analysis(primary_ind: dict, confirm_ind: dict, primary_rec: str, conf
         direction = "NEUTRAL"
 
     strength = abs(score - 50)
-    if strength >= 25:
+    if strength >= 20:
         quality = "Висока"
-    elif strength >= 12:
+    elif strength >= 10:
         quality = "Середня"
     else:
         quality = "Низька"
 
-    details = (
-        f"Основний ({primary_rec}), старший ({confirm_rec}). "
-        + (", ".join(notes).capitalize() if notes else "Показники змішані.")
-    )
+    details = " · ".join(reasons) + "."
     return signal, direction, score, quality, details
 
 
@@ -318,3 +354,4 @@ init_db()
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
+        
